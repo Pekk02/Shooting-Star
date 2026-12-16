@@ -8,12 +8,16 @@ class Player(pygame.sprite.Sprite):
         self.image = pygame.image.load(join('Shooting-Star', 'images', 'player.png')).convert_alpha()
         self.rect = self.image.get_frect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2))
         self.direction = pygame.math.Vector2()
-        self.speed = 650
+        self.boost_speed = 1200
+        self.normal_speed = 550
+        self.laser_speed_boost = 1700
+        self.laser_normal_speed = 650
 
         # cd 
         self.can_shoot = True
         self.laser_shoot_time = 0
-        self.cooldown_duration = 380
+        self.boost_cd_duration = 80
+        self.normal_cd_duration = 380
 
     def laser_timer(self):
         if not self.can_shoot:
@@ -22,6 +26,12 @@ class Player(pygame.sprite.Sprite):
                 self.can_shoot = True
 
     def update(self, dt):
+        # buff
+        self.speed = self.boost_speed if Data['power_up'] else self.normal_speed
+        self.laser_speed = self.laser_speed_boost if Data['power_up'] else self.laser_normal_speed
+        self.cooldown_duration = self.boost_cd_duration if Data['power_up'] else self.normal_cd_duration
+
+        # movement
         keys = pygame.key.get_pressed()
         self.direction.x = int(keys[pygame.K_d]) - int(keys[pygame.K_a])
         self.direction.y = int(keys[pygame.K_s]) - int(keys[pygame.K_w])
@@ -29,11 +39,12 @@ class Player(pygame.sprite.Sprite):
         self.rect.center += self.direction * self.speed * dt
 
         if keys[pygame.K_SPACE] and self.can_shoot:
-            Laser(laser_surf, self.rect.midtop, (all_sprite, laser_sprites))
+            Laser(laser_surf, self.rect.midtop, (all_sprite, laser_sprites), self.laser_speed) 
             self.can_shoot = False
             self.laser_shoot_time = game_time
             laser_sound.play()
 
+        self.rect.clamp_ip(screen.get_frect())
         self.laser_timer()
 
 class Star(pygame.sprite.Sprite):
@@ -53,12 +64,12 @@ class Star(pygame.sprite.Sprite):
             self.rect.centerx = randint(0, WINDOW_WIDTH)
 
 class Laser(pygame.sprite.Sprite):
-    def __init__(self, surf, pos, groups):
+    def __init__(self, surf, pos, groups, speed):
         super().__init__(groups)
         self.image = surf
         self.rect = self.image.get_frect(midbottom = pos)
         self.mask = pygame.mask.from_surface(self.image)
-        self.speed = 650
+        self.speed = speed
         
     def update(self, dt):
         self.rect.centery -= self.speed * dt
@@ -89,8 +100,8 @@ class FallingObject(pygame.sprite.Sprite):
             self.kill()
 
 class Meteor(FallingObject):
-    def __init__(self, surf, pos, groups):
-        super().__init__(surf, pos, groups, randint(150, 300), randint(40, 100), 7000, uniform(-0.5, 0.5))
+    def __init__(self, surf, pos, groups, speed):
+        super().__init__(surf, pos, groups, speed, randint(40, 100), 20000, uniform(-0.5, 0.5))
 
 class Coin(FallingObject):
     def __init__(self, surf, pos, groups):
@@ -145,6 +156,8 @@ def collisions():
     if collision_sprite:
         Data['game_over'] = True
         damage_sound.play()
+        Data['random_insult'] = randint(0, 3)
+        Data['random_comple'] = randint(0, 1)
     
     collected = pygame.sprite.spritecollide(player, coin_sprite, True, pygame.sprite.collide_mask)
     if collected:
@@ -160,14 +173,17 @@ def display_ui():
 
     # Text
     keys = pygame.key.get_pressed()
+    key = pygame.key.get_just_pressed()
     if Data['game_started']:                
         if keys[pygame.K_TAB]:
             ui_sprite.add(text2, text3, text4)
         else:
             ui_sprite.remove(text2, text3, text4)
 
-    else:
-        return
+    # music control
+    if key[pygame.K_j]:
+        Data['music_on'] = not Data['music_on']
+        uiopen_sound.play() 
 
 def display_restart():
     # Text
@@ -180,17 +196,58 @@ def display_restart():
     screen.blit(gameover_surf, gameover_rect)
     pygame.draw.rect(screen, (240, 240 ,240), gameover_rect.inflate(30, 20).move(0, -4.5), 5, 10)
 
+    # Tips
+    if not Data['power_up'] and Data['game_over']:
+        tip_surf = font_verySmall.render('This game too hard? Press F9 for power up', True, "white")
+        tip_rect = tip_surf.get_frect(center = (WINDOW_WIDTH / 2, 325))
+        screen.blit(tip_surf, tip_rect)
+
+        # complement
+        if Data['points'] == 0:
+            complement_surf = font_verySmall.render('Zero score?, seriously', True, "white")
+            complement_rect = complement_surf.get_frect(center = (WINDOW_WIDTH / 2, 580))
+            screen.blit(complement_surf, complement_rect)
+
+        elif Data['points'] <= 25 :
+            complement_surf = font_verySmall.render(complement_text[Data['random_comple']], True, "white")
+            complement_rect = complement_surf.get_frect(center = (WINDOW_WIDTH / 2, 580))
+            screen.blit(complement_surf, complement_rect)
+
+        elif Data['points'] <= 75:
+            complement_surf = font_verySmall.render(complement_text[2], True, "white")
+            complement_rect = complement_surf.get_frect(center = (WINDOW_WIDTH / 2, 580))
+            screen.blit(complement_surf, complement_rect)
+
+        elif Data['points'] <= 250:
+            complement_surf = font_verySmall.render(complement_text[3], True, "white")
+            complement_rect = complement_surf.get_frect(center = (WINDOW_WIDTH / 2, 580))
+            screen.blit(complement_surf, complement_rect)
+
+        else:
+            complement_surf = font_verySmall.render(complement_text[4], True, "white")
+            complement_rect = complement_surf.get_frect(center = (WINDOW_WIDTH / 2, 580))
+            screen.blit(complement_surf, complement_rect)
+
+    # insult
+    if Data['power_up'] and Data['game_over']:
+        if Data['points'] <= 1500:
+            text_surf = font_verySmall.render(insult_text[Data['random_insult']], True, "white")
+            text_rect = text_surf.get_frect(center = (WINDOW_WIDTH / 2, 580))
+            screen.blit(text_surf, text_rect)
+        else:
+            text_surf = font_verySmall.render(insult_text[4], True, "white")
+            text_rect = text_surf.get_frect(center = (WINDOW_WIDTH / 2, 580))
+            screen.blit(text_surf, text_rect)
+
     # Input
     keys = pygame.key.get_just_pressed()
 
     if keys[pygame.K_r]:
+        ui01_sound.play()
         game_restart()
 
     if keys[pygame.K_q]:
         Data['running'] = False
-
-    else:
-        return
 
 def display_menu():
     # setup
@@ -201,21 +258,46 @@ def display_menu():
         screen.blit(overlay, (0, 0))
         screen.blit(logo_surf, logo_surf.get_frect(center = (WINDOW_WIDTH / 2, 130)))
 
-        tip_surf = font_Small.render('Use arrow to choose options', True, 'White')
-        tip_rect = tip_surf.get_frect(center = (WINDOW_WIDTH / 2, 580))
-        screen.blit(tip_surf, tip_rect)
+        # Input
+        if not Data['show_help']:
+            if keys[pygame.K_UP]:
+                Data['selected_option'] = (Data['selected_option'] - 1) % len(menu_options)
+                ui02_sound.stop()
+                ui02_sound.play()
 
-    if not Data['game_pause']:
-        game_chanel.unpause()
+            if keys[pygame.K_DOWN]:
+                Data['selected_option'] = (Data['selected_option'] + 1) % len(menu_options)
+                ui02_sound.stop()
+                ui02_sound.play()
+
+            if keys[pygame.K_RETURN]:
+                ui01_sound.play() if Data['selected_option'] != 0 else menuclose_sound.play()
+                if Data['selected_option'] == 0:
+                    Data['game_pause'] = False
+
+                elif Data['selected_option'] == 1:
+                    game_restart()
+
+                elif Data['selected_option'] == 2:
+                    Data['running'] = False
+
+                elif Data['selected_option'] == 3:
+                    Data['show_help'] = True
 
     # menu ui
     if keys[pygame.K_m] and not Data['game_pause'] and not Data['game_over']:
-        game_chanel.pause()
+        menuopen_sound.play()
         Data['game_pause'] = True
+
+    elif keys[pygame.K_ESCAPE] and Data['game_pause'] and not Data['show_help']:
+        menuclose_sound.play()
+        Data['game_pause'] = False
+        Data['selected_option'] = 0
 
     # show help ui
     if Data['show_help']:
         if keys[pygame.K_ESCAPE]:
+            ui01_sound.play()
             Data['show_help'] = False
 
         # ui 
@@ -227,17 +309,20 @@ def display_menu():
         shoot_rect = shoot_surf.get_frect(center = (WINDOW_WIDTH / 2, 350))
         screen.blit(shoot_surf, shoot_rect)
 
+        music_surf = font_Medium.render('J : Music', True, 'White')
+        music_rect = music_surf.get_frect(center = (WINDOW_WIDTH / 2, 400))
+        screen.blit(music_surf, music_rect)
+
         instuction01_surf = font_Medium.render('Meteor : +2 Points', True, 'White')
-        instuction01_rect = shoot_surf.get_frect(center = (WINDOW_WIDTH / 2 - 32, 400))
+        instuction01_rect = instuction01_surf.get_frect(center = (WINDOW_WIDTH / 2, 450))
         screen.blit(instuction01_surf, instuction01_rect)
 
         instuction02_surf = font_Medium.render('Coin : +15 Points', True, 'White')
-        instuction02_rect = shoot_surf.get_frect(center = (WINDOW_WIDTH / 2 - 17, 450))
+        instuction02_rect = instuction02_surf.get_frect(center = (WINDOW_WIDTH / 2, 500))
         screen.blit(instuction02_surf, instuction02_rect)
-        
 
         back_surf = font_Small.render('Press ESC to return', True, 'White')
-        back_rect = back_surf.get_frect(center = (WINDOW_WIDTH / 2, 600))
+        back_rect = back_surf.get_frect(center = (WINDOW_WIDTH / 2, 580))
         screen.blit(back_surf, back_rect)
 
     if Data['game_pause'] and not Data['show_help']:
@@ -253,31 +338,16 @@ def display_menu():
 
             # show instuction
             if i == Data['selected_option']:
-                enter_surf = font_verySmall.render('ENTER to comfirm', True, 'White')
+                enter_surf = font_verySmall.render('ENTER to confirm', True, 'White')
                 enter_rect = enter_surf.get_frect(center = (text_rect.centerx, text_rect.centery - 32))
                 screen.blit(enter_surf, enter_rect)
-        
-    # Input
-    if keys[pygame.K_UP]:
-        Data['selected_option'] = (Data['selected_option'] - 1) % len(menu_options)
 
-    if keys[pygame.K_DOWN]:
-        Data['selected_option'] = (Data['selected_option'] + 1) % len(menu_options)
-
-    if keys[pygame.K_RETURN]:
-        if Data['selected_option'] == 0:
-            Data['game_pause'] = False
-
-        elif Data['selected_option'] == 1:
-            game_restart()
-
-        elif Data['selected_option'] == 2:
-            Data['running'] = False
-
-        elif Data['selected_option'] == 3:
-            Data['show_help'] = True
+        tip_surf = font_Small.render('Use arrow to choose options', True, 'White')
+        tip_rect = tip_surf.get_frect(center = (WINDOW_WIDTH / 2, 580))
+        screen.blit(tip_surf, tip_rect)
 
 def game_restart():
+        global game_time, music_chanel
         # Data reset
         Data['game_pause'] = False
         Data['game_over'] = False
@@ -294,9 +364,36 @@ def game_restart():
         for sprite in list(meteor_sprite) + list(coin_sprite) + list(laser_sprites):
             sprite.kill()
 
+        for sprite in list(all_sprite):
+            if isinstance(sprite, AnimatedExplosion):
+                sprite.kill()
+
         game_time = 0
         game_music.stop()
-        game_music.play(loops=-1)
+        music_chanel = game_music.play(loops = -1)
+
+def background_music():
+    if Data['music_on'] and not Data['game_pause']:
+        music_chanel.unpause()
+    else:
+        music_chanel.pause()
+
+def powerup():
+    global meteor_speed
+    keys = pygame.key.get_just_pressed()
+    if keys[pygame.K_F9] and not Data['game_pause']:
+        Data['power_up'] = not Data['power_up']
+        powerup_sound.play() if Data['power_up'] else powerdown_sound.play()
+
+        if Data['power_up']:
+            meteor_speed = randint(80, 120)
+            pygame.time.set_timer(meteor_event, 250)
+            pygame.time.set_timer(coin_event, randint(800, 1500))
+
+        else:
+            meteor_speed = randint(150, 300)
+            pygame.time.set_timer(meteor_event, 500)
+            pygame.time.set_timer(coin_event, randint(3000, 5000))
 
 # generel setup
 pygame.init()
@@ -307,14 +404,20 @@ clock = pygame.Clock()
 game_time = 0
 Data = {
     'running': True,
-    'points': 0,
+    'music_on': True,
+    'power_up': False,
     'game_started': False,
     'game_over': False,
     'game_pause': False,
+    'show_help': False,
     'selected_option': 0,
-    'show_help': False
+    'points': 0,
+    'random_insult': 0,
+    'random_comple': 0
 }
 menu_options = ['Resume', 'Restart', 'Quit', 'Help']
+insult_text = ['Were you EVEN trying?', 'Even the meteors are DISAPPOINTED.', 'That was EMBARRASSING!', 'You had ONE job!', 'Okay, i gotta admit you are pretty good at this game']
+complement_text = ['Not bad', "You're doing good, Keep trying!",'You got potential, Keep it up!', 'IMPRESSIVE!', '10/10 PERFORMANCE!']
 FONT_PATH = join('Shooting-Star', 'images', 'Oxanium-Bold.ttf')
 font_verySmall = pygame.font.Font(FONT_PATH, 15)
 font_Small = pygame.font.Font(FONT_PATH, 25)
@@ -322,6 +425,7 @@ font_Medium = pygame.font.Font(FONT_PATH, 30)
 font_Large = pygame.font.Font(FONT_PATH, 50)
 overlay = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
 overlay.fill((0, 0, 0, 190))
+meteor_speed = randint(150, 300)
 
 # import
 laser_surf = pygame.image.load(join('Shooting-Star', 'images', 'laser.png')).convert_alpha()
@@ -332,20 +436,32 @@ coin_surf = pygame.transform.rotozoom(coin_surf, 0, 0.25)
 star_surf = pygame.image.load(join('Shooting-Star', 'images', 'star.png')).convert_alpha()
 logo_surf = pygame.image.load(join('Shooting-Star', 'images', 'Logo.png')).convert_alpha()
 logo_surf = pygame.transform.rotozoom(logo_surf, 0, 0.2)
-font = pygame.font.Font(FONT_PATH, 30)
 explosion_frames = [pygame.image.load(join('Shooting-Star', "images", "explosion", f"{i}.png")).convert_alpha() for i in range(21)]
 laser_sound = pygame.mixer.Sound(join('Shooting-Star', "audio", "laser.wav"))
-
 laser_sound.set_volume(0.25)
 explosion_sound = pygame.mixer.Sound(join('Shooting-Star', "audio", "explosion.wav"))
 explosion_sound.set_volume(0.25)
 damage_sound = pygame.mixer.Sound(join('Shooting-Star', "audio", "damage.ogg"))
 damage_sound.set_volume(0.25)
 collected_sound = pygame.mixer.Sound(join('Shooting-Star', "audio", "coin_collected.mp3"))
-collected_sound.set_volume(0.25)
+collected_sound.set_volume(0.4)
+ui01_sound = pygame.mixer.Sound(join('Shooting-Star', "audio", "ui01.mp3"))
+ui01_sound.set_volume(0.4)
+ui02_sound = pygame.mixer.Sound(join('Shooting-Star', "audio", "ui02.mp3"))
+ui02_sound.set_volume(0.4)
+uiopen_sound = pygame.mixer.Sound(join('Shooting-Star', "audio", "uiopen.mp3"))
+uiopen_sound.set_volume(0.3)
+menuopen_sound = pygame.mixer.Sound(join('Shooting-Star', "audio", "menu_open.mp3"))
+menuopen_sound.set_volume(0.4)
+menuclose_sound = pygame.mixer.Sound(join('Shooting-Star', "audio", "menu_close.mp3"))
+menuclose_sound.set_volume(0.4)
+powerup_sound = pygame.mixer.Sound(join('Shooting-Star', "audio", "power_up.mp3"))
+powerup_sound.set_volume(0.4)
+powerdown_sound = pygame.mixer.Sound(join('Shooting-Star', "audio", "power_down.mp3"))
+powerdown_sound.set_volume(0.4)
 game_music = pygame.mixer.Sound(join('Shooting-Star', "audio", "game_music.wav"))
 game_music.set_volume(0.1)
-game_chanel = game_music.play(loops = -1)
+music_chanel = game_music.play(loops = -1)
 
 # sprites
 all_sprite = pygame.sprite.Group()
@@ -363,12 +479,13 @@ text2 = Text(ui_sprite, 'Press WASD to move', (1050, WINDOW_HEIGHT / 2 - 45), fo
 text3 = Text(ui_sprite, 'Press SPACE to shoot', (1050, WINDOW_HEIGHT / 2), font_Small)
 text4 = Text(ui_sprite, 'Press M to open menu', (1050, WINDOW_HEIGHT / 2 + 45), font_Small)
 text5 = Text(ui_sprite, 'Hold TAB for controls!', (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2 + 60), font_verySmall)
+text6 = Text(ui_sprite, 'Press J to turn off music', (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2 + 80), font_verySmall)
 
-# custom event 
+# custom event
 meteor_event = pygame.event.custom_type()
 coin_event = pygame.event.custom_type()
 pygame.time.set_timer(meteor_event, 500)
-pygame.time.set_timer(coin_event, randint(4000, 10000))
+pygame.time.set_timer(coin_event, randint(3000, 5000))
 
 while Data['running']:
     dt = clock.tick(120) / 1000
@@ -378,7 +495,7 @@ while Data['running']:
             Data['running'] = False
         if event.type == meteor_event and Data['game_started'] and not Data['game_over'] and not Data['game_pause']:
             pos = (randint(0, WINDOW_WIDTH), randint(-100, -50))
-            Meteor(meteor_surf, pos, (all_sprite, meteor_sprite))
+            Meteor(meteor_surf, pos, (all_sprite, meteor_sprite), meteor_speed)
         if event.type == coin_event and Data['game_started'] and not Data['game_over'] and not Data['game_pause']:
             pos = (randint(0, WINDOW_WIDTH), randint(-100, -50))
             Coin(coin_surf, pos, (all_sprite, coin_sprite))
@@ -394,8 +511,10 @@ while Data['running']:
     screen.fill('#3a2e3f')
     all_sprite.draw(screen)
     ui_sprite.draw(screen)
+    powerup()
     display_ui()
     display_menu()
+    background_music()
     if Data['game_over']:
         display_restart()
     
